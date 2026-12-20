@@ -149,14 +149,23 @@
               <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                 Write your message
               </label>
+              <div class="mb-2 flex flex-wrap gap-2">
+  <button type="button" @click="makeBold" class="rounded-lg border border-gray-300 px-3 py-1 text-sm dark:border-gray-700 dark:text-white/90">Bold</button>
+  <button type="button" @click="fixCapitals" class="rounded-lg border border-gray-300 px-3 py-1 text-sm dark:border-gray-700 dark:text-white/90">Capital letters</button>
+  <button type="button" @click="fixGrammarClick" :disabled="grammarBusy" class="rounded-lg border border-gray-300 px-3 py-1 text-sm disabled:opacity-60 dark:border-gray-700 dark:text-white/90">{{ grammarBusy ? "Checking..." : "Fix grammar" }}</button>
+  <button type="button" @click="undoChange" class="rounded-lg border border-gray-300 px-3 py-1 text-sm dark:border-gray-700 dark:text-white/90">Undo</button>
+</div>
               <textarea
                 v-model="form.message"
+                ref="msgBox"
                 required
                 rows="6"
                 placeholder="Write your message..."
                 class="w-full rounded-lg border border-gray-300 bg-transparent px-4 py-3 text-sm text-gray-800 focus:border-brand-300 focus:outline-none dark:border-gray-700 dark:text-white/90"
               ></textarea>
+              <p v-if="warning" class="mt-2 text-sm text-error-500">{{ warning }}</p>
             </div>
+            
 
             <p v-if="sendStatus" :class="sendOk ? 'text-success-600' : 'text-error-500'" class="text-sm">
               {{ sendStatus }}
@@ -182,6 +191,7 @@
 import { ref, computed, onMounted } from "vue";
 import PageBreadcrumb from "@/components/common/PageBreadcrumb.vue";
 import AdminLayout from "@/components/layout/AdminLayout.vue";
+import { contactWarning, tidy, fixGrammar } from "@/utils/messageGuard";
 
 const currentPageTitle = ref("Expertise");
 
@@ -247,8 +257,55 @@ const form = ref({ message: "" });
 const sending = ref(false);
 const sendStatus = ref("");
 const sendOk = ref(false);
+const msgBox = ref(null);
+const previousText = ref("");
+const grammarBusy = ref(false);
+const warning = computed(() => contactWarning(form.value.message));
+
+const setText = (value) => {
+  previousText.value = form.value.message;
+  form.value.message = value;
+};
+
+const makeBold = () => {
+  const el = msgBox.value;
+  if (!el) return;
+  const s = el.selectionStart;
+  const e = el.selectionEnd;
+  if (s === e) {
+    sendOk.value = false;
+    sendStatus.value = "Select some text first, then click Bold.";
+    return;
+  }
+  const v = form.value.message;
+  setText(v.slice(0, s) + "**" + v.slice(s, e) + "**" + v.slice(e));
+};
+
+const fixCapitals = () => setText(tidy(form.value.message));
+
+const fixGrammarClick = async () => {
+  if (!form.value.message.trim()) return;
+  grammarBusy.value = true;
+  try {
+    setText(await fixGrammar(form.value.message));
+  } catch (e) {
+    sendOk.value = false;
+    sendStatus.value = "Grammar check is unavailable right now. Please try again.";
+  } finally {
+    grammarBusy.value = false;
+  }
+};
+
+const undoChange = () => {
+  if (previousText.value !== "") form.value.message = previousText.value;
+};
 
 const sendMessage = async () => {
+    if (warning.value) {
+    sendOk.value = false;
+    sendStatus.value = warning.value;
+    return;
+  }
   sending.value = true;
   sendStatus.value = "";
   try {
